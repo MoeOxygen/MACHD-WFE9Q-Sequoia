@@ -1,57 +1,86 @@
-MACHD-WFE9Q-Sequoia Project License v1.0
+# MACHD-WFE9Q-Sequoia Project License v1.1
 
-Copyright (c) 2026 MACHD-WFE9Q-Sequoia contributors. All rights reserved.
+Copyright (c) 2026 MoeOxygen. All rights reserved.
 
-1. Scope
-This license covers original project material that expressly uses it, including
-the original project configuration, documentation and original drivers. A
-component carrying a third-party license remains governed by that license.
-Nothing here limits rights independently granted by a third-party license.
+## 1. Scope
+
+This license covers original project material that expressly uses it, including the original project configuration, documentation, scripts, patches, and original drivers.
+
+Copyright in the original material owned by MoeOxygen remains with MoeOxygen. Other contributors retain copyright in their respective contributions unless otherwise agreed in writing.
+
+A component carrying a third-party license remains governed by that license. Nothing in this license limits rights independently granted by a third-party license.
+
 See THIRD_PARTY_NOTICES.md and Licenses/.
 
-2. Free use
-You may download, copy for your own use, install and use the licensed material
-free of charge for personal use or internal business use. Company employees
-may use it for internal work. You may help someone else install their own copy
-from the original publication free of charge. You may voluntarily donate
-directly to the original project author, with no payment required for access,
-installation, support or features. Private configuration and generation of
-machine-specific identifiers required for installation are permitted.
+## 2. Free Use
 
-3. Restrictions
-Except for the local setup expressly permitted above or with prior written
-permission, you may not modify the licensed material, create derivative
-versions, redistribute or republish any copy, or distribute it or any modified
-version in closed-source form. You may not:
+You may download, copy for your own use, install, and use the licensed material free of charge for personal use or internal business use.
 
-- Sell the project EFI or drivers, whether unmodified or altered, anywhere.
-- Charge for in-person or remote installation, including a free EFI with a
-  separate installation charge.
-- Charge for custom drivers or EFI configurations derived from this project.
-- Publish a modified EFI or driver as closed source.
-- Put access or downloads behind a paywall, paid membership or other fee.
-- Bundle or distribute the EFI or drivers with a paid product.
-- Use this project or any redistributed copy as the basis for a paid service
-  or for for-profit derivative development.
-- Profit, solicit or accept donations, tips or other consideration through an
-  unauthorized redistributed or derivative copy of this project.
-- Use an original author's name to promote or endorse anything without that
-  author's prior written permission.
-- Remove original copyright notices, license notices or attribution.
+Company employees may use it for internal work.
 
-4. Corresponding source
-Any redistribution authorized in writing must make the complete corresponding
-source, modifications, configuration, and relevant build material available
-publicly and free of charge alongside any modified copy, unless the party
-granting authorization imposes stronger applicable terms. A person who
-distributes a modified copy without permission must also publish that
-corresponding source. This obligation grants no redistribution permission and
-does not cure unauthorized distribution or permit monetization.
+You may help someone else install their own copy obtained from the original publication free of charge.
 
-5. Warranty and liability
-To the maximum extent permitted by law, the material is provided AS IS without
-warranties, including merchantability, fitness for a particular purpose and
-noninfringement. You assume the risk of using it. The authors and contributors
-are not liable for crashes, data loss, boot failures, hardware damage or other
-direct, indirect, incidental or consequential loss arising from use of, or
-inability to use, the material. See DISCLAIMER.md.
+Private configuration and generation of machine-specific identifiers required for installation are permitted.
+
+Voluntary donations to the original project author are permitted subject to Section 5 of this license.
+
+## 3. Restrictions
+
+Except for the local setup expressly permitted above or with prior written permission from the applicable copyright holder(s), you may not modify the licensed material, create derivative versions, redistribute or republish any copy, or distribute it or any modified version in closed-source form.
+
+You may not:
+
+- Sell the project EFI, drivers, or other licensed material, whether unmodified or altered, through any platform or distribution channel.
+- Charge for in-person or remote installation, including providing a free EFI while charging a separate installation or service fee.
+- Charge for custom drivers, patches, or EFI configurations derived from this project.
+- Publish a modified EFI, driver, or other derivative work as closed source.
+- Put access, downloads, updates, or features behind a paywall, paid membership, subscription, or other fee.
+- Bundle or distribute the licensed material with a paid product or commercial service.
+- Use this project or any redistributed copy as the basis for a paid service or for-profit derivative development.
+- Obtain direct or indirect financial benefits through the sale, redistribution, installation, customization, or commercial exploitation of the licensed material or its derivative works, except as expressly permitted under Section 5.
+- Circumvent these restrictions by describing payments as donations, tips, sponsorships, consulting fees, technical support fees, service fees, or other forms of financial consideration.
+- Use the name, identity, or branding of MoeOxygen or any original contributor to promote or endorse any product, service, or derivative work without their prior written permission.
+- Remove, conceal, or alter original copyright notices, license notices, or attribution.
+
+Permission to modify, create derivative works, or redistribute the licensed material does not automatically grant permission to monetize it or solicit financial contributions.
+
+## 4. Corresponding Source
+
+Any redistribution authorized in writing must make the complete corresponding source code, modifications, configuration files, and relevant build materials publicly available and free of charge alongside the redistributed copy, unless the party granting authorization imposes stronger applicable terms.
+
+A person who distributes a modified copy without permission must also publish the corresponding source.
+
+This obligation grants no redistribution permission, does not cure unauthorized distribution, and does not permit monetization.
+
+All redistributed copies and derivative works must retain the applicable copyright notices, attribution, and license terms.
+
+## 5. Donations and Sponsorship
+
+Only MoeOxygen, as the original project author, or parties expressly authorized by MoeOxygen in writing, may solicit or accept donations, tips, sponsorships, or other financial contributions specifically associated with this project, the licensed material, or its derivative works, to the extent permitted by applicable law and the relevant copyright holders.
+
+All such financial contributions must be entirely voluntary and must not constitute payment for software, EFI configurations, drivers, installation, customization, technical support, updates, additional features, or any other products or services.
+
+Access to publicly released project materials must not depend on whether a donation has been made.
+
+Unless expressly authorized in writing by MoeOxygen, redistributors, maintainers of derivative works, and other third parties may not:
+
+- Solicit or accept donations, tips, sponsorships, or other financial contributions specifically associated with the licensed material or its derivative works.
+- Include donation links, payment information, sponsorship buttons, QR codes, or other fundraising mechanisms in redistributed copies or derivative works for the purpose of obtaining financial contributions associated with the licensed material.
+- Redirect users to their own fundraising channels for financial contributions specifically associated with this project.
+- Use donations, sponsorships, or other forms of financial consideration to circumvent the commercial restrictions of this license.
+
+Authorization to modify or redistribute the licensed material does not constitute authorization to solicit or accept financial contributions.
+
+Making a donation does not grant additional licensing rights, exclusive access, priority support, or any other entitlement.
+
+These restrictions do not apply to unrelated activities or independent third-party components governed by their own licenses.
+
+## 6. Warranty and Liability
+
+To the maximum extent permitted by applicable law, the licensed material is provided "AS IS" and "AS AVAILABLE", without warranties of any kind, express or implied, including but not limited to warranties of merchantability, fitness for a particular purpose, and noninfringement.
+
+You assume all risks associated with the installation, modification, and use of the licensed material.
+
+To the maximum extent permitted by applicable law, MoeOxygen, the authors, copyright holders, and contributors shall not be liable for any crashes, data loss, boot failures, hardware damage, system instability, security vulnerabilities, or other direct, indirect, incidental, special, or consequential damages arising from the use of, or inability to use, the licensed material.
+
+See DISCLAIMER.md.
