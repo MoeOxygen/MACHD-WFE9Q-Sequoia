@@ -1,0 +1,34 @@
+--- work/hid-retry-review-20261201/VoodooI2C-2.9.1/VoodooI2C/VoodooI2C/VoodooI2CController/VoodooI2CPCILakeController.cpp	2026-12-01 02:40:58
++++ work/i2c-lpss-sleep-20261206/source/VoodooI2C/VoodooI2C/VoodooI2CController/VoodooI2CPCILakeController.cpp	2026-12-06 11:51:48
+@@ -7,6 +7,7 @@
+ //
+ 
+ #include "VoodooI2CPCILakeController.hpp"
++#include <pexpert/pexpert.h>
+ 
+ OSDefineMetaClassAndStructors(VoodooI2CPCILakeController, VoodooI2CPCIController);
+ 
+@@ -26,4 +27,23 @@
+ 
+     pci_device->setBusMasterEnable(true);
+     pci_device->setMemoryEnable(true);
++
++    // Preserve the deliberate D0 initialization. For the confirmed Tiger
++    // Lake LPSS functions, allow the native PCI parent to select D3 only
++    // when it performs its normal system-sleep transition.
++    int sleepD3 = 0;
++    const auto vendor = pci_device->configRead16(kIOPCIConfigVendorID);
++    const auto device = pci_device->configRead16(kIOPCIConfigDeviceID);
++    UInt8 pmCapability = 0;
++    if (PE_parse_boot_argn("vi2c-lpsssleepd3", &sleepD3, sizeof(sleepD3)) && sleepD3 == 1 &&
++        vendor == 0x8086 && (device == 0xa0e8 || device == 0xa0e9) &&
++        pci_device->findPCICapability(kIOPCIPowerManagementCapability, &pmCapability) &&
++        pmCapability == 0x80) {
++        const auto result = pci_device->enablePCIPowerManagement(kPCIPMCSPowerStateD3);
++        if (result != kIOReturnSuccess) {
++            pci_device->enablePCIPowerManagement(kPCIPMCSPowerStateD0);
++        }
++        pci_device->setProperty("VoodooI2CLPSSSleepD3Status", static_cast<UInt32>(result), 32);
++    }
++
+ }

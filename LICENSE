@@ -1,0 +1,57 @@
+MACHD-WFE9Q-Sequoia Project License v1.0
+
+Copyright (c) 2026 MACHD-WFE9Q-Sequoia contributors. All rights reserved.
+
+1. Scope
+This license covers original project material that expressly uses it, including
+the original project configuration, documentation and original drivers. A
+component carrying a third-party license remains governed by that license.
+Nothing here limits rights independently granted by a third-party license.
+See THIRD_PARTY_NOTICES.md and Licenses/.
+
+2. Free use
+You may download, copy for your own use, install and use the licensed material
+free of charge for personal use or internal business use. Company employees
+may use it for internal work. You may help someone else install their own copy
+from the original publication free of charge. You may voluntarily donate
+directly to the original project author, with no payment required for access,
+installation, support or features. Private configuration and generation of
+machine-specific identifiers required for installation are permitted.
+
+3. Restrictions
+Except for the local setup expressly permitted above or with prior written
+permission, you may not modify the licensed material, create derivative
+versions, redistribute or republish any copy, or distribute it or any modified
+version in closed-source form. You may not:
+
+- Sell the project EFI or drivers, whether unmodified or altered, anywhere.
+- Charge for in-person or remote installation, including a free EFI with a
+  separate installation charge.
+- Charge for custom drivers or EFI configurations derived from this project.
+- Publish a modified EFI or driver as closed source.
+- Put access or downloads behind a paywall, paid membership or other fee.
+- Bundle or distribute the EFI or drivers with a paid product.
+- Use this project or any redistributed copy as the basis for a paid service
+  or for for-profit derivative development.
+- Profit, solicit or accept donations, tips or other consideration through an
+  unauthorized redistributed or derivative copy of this project.
+- Use an original author's name to promote or endorse anything without that
+  author's prior written permission.
+- Remove original copyright notices, license notices or attribution.
+
+4. Corresponding source
+Any redistribution authorized in writing must make the complete corresponding
+source, modifications, configuration, and relevant build material available
+publicly and free of charge alongside any modified copy, unless the party
+granting authorization imposes stronger applicable terms. A person who
+distributes a modified copy without permission must also publish that
+corresponding source. This obligation grants no redistribution permission and
+does not cure unauthorized distribution or permit monetization.
+
+5. Warranty and liability
+To the maximum extent permitted by law, the material is provided AS IS without
+warranties, including merchantability, fitness for a particular purpose and
+noninfringement. You assume the risk of using it. The authors and contributors
+are not liable for crashes, data loss, boot failures, hardware damage or other
+direct, indirect, incidental or consequential loss arising from use of, or
+inability to use, the material. See DISCLAIMER.md.

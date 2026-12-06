@@ -1,0 +1,34 @@
+# macOS and removable-drive metadata
+.DS_Store
+._*
+.Spotlight-V100/
+.Trashes/
+.fseventsd/
+
+# Local builds and diagnostics
+build/
+DerivedData/
+objects/
+*.o
+*.dSYM/
+xcuserdata/
+*.xcuserstate
+__pycache__/
+*.pyc
+*.log
+opencore-*.txt
+
+# Private EFI backups and machine-specific copies
+EFI-before/
+EFI-backup-*/
+private-efi-release-*/
+RepairBackups/
+/EFI.zip
+/EFI.zip.sha256
+*.bak
+config.before-*.plist
+config-before.plist
+config.local.plist
+config.private.plist
+nvram.plist
+nvram-before.plist

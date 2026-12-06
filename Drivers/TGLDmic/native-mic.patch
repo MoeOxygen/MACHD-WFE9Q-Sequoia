@@ -1,0 +1,482 @@
+--- upstream/Capture.cpp
++++ local/Capture.cpp
+@@ -194,6 +194,10 @@
+ IOReturn TGLDmic::gatedPowerLost(OSObject *o, void *, void *, void *, void *) {
+     auto self = OSDynamicCast(TGLDmic, o);
+     if (!self) return kIOReturnBadArgument;
++    if (self->injecting) {
++        self->injectorStop("controller power down", true);
++        return kIOReturnSuccess;
++    }
+     if (self->streaming || self->setupDone) {
+         self->LOG("svc: power going down while streaming - stopping pipeline");
+         self->pipelineStop();
+--- upstream/TGLDmicShared.h
++++ local/TGLDmicShared.h
+@@ -1,5 +1,5 @@
+ // Version string shared by the kext and the build tooling.
+ #pragma once
+ 
+-#define kTGLDmicVersionString "0.6.4"   // kept in sync with Info.plist by tools/set-version.sh
++#define kTGLDmicVersionString "0.6.4d1"   // kept in sync with Info.plist by tools/set-version.sh
+ // DSP ring format: S32_LE, 4 interleaved channels, 48 kHz. ch0/ch1 = mic pair A, ch2 == ch3 = mic B.
+--- upstream/SampleInterpolation.hpp
++++ local/SampleInterpolation.hpp
+@@ -0,0 +1,10 @@
++#pragma once
++#include <stdint.h>
++
++// The two non-negative weights sum to 2^32. The signed weighted sum
++// therefore stays in int64_t even when both input samples are INT32_MIN.
++inline int32_t interpolateSample(int32_t first, int32_t next, uint32_t fraction) {
++    const int64_t right = fraction;
++    const int64_t left = (1LL << 32) - right;
++    return static_cast<int32_t>((left * first + right * next) >> 32);
++}
+--- upstream/TGLDmic.cpp
++++ local/TGLDmic.cpp
+@@ -7,6 +7,7 @@
+ #define super IOService
+ OSDefineMetaClassAndStructors(TGLDmic, IOService)
+ 
++IOLock *TGLDmic::hookLock = nullptr;
+ TGLDmic *TGLDmic::gInstance = nullptr;
+ bool TGLDmic::hookInstalled = false;
+ 
+@@ -242,7 +243,7 @@
+         }
+         LOG("inject: enabled (software gain %u%%, AppleHDA convertInputSamples hook)",
+             (injectGainQ16 * 100) / 65536);
+-        if (!hookInstalled)
++        if (!hookIsInstalled())
+             LOG("inject: Lilu hook not installed yet - injection will wait for it");
+     }
+ 
+@@ -279,7 +280,11 @@
+             timer->setTimeoutMS(kPollMs);
+     }
+     publish();
+-    gInstance = this;
++    if (hookLock) {
++        IOLockLock(hookLock);
++        gInstance = this;
++        IOLockUnlock(hookLock);
++    }
+     registerService();
+     return true;
+ }
+@@ -377,9 +382,9 @@
+         setProperty("InjectRingFrames", injectRingFrames, 32);
+         setProperty("InjectGainQ16", injectGainQ16, 32);
+         setProperty("LiluMode", true);
+-        setProperty("LiluHook", hookInstalled);
+-        setProperty("HookFills", hookFills, 64);
+-        setProperty("HookFrames", hookFrames, 64);
++        setProperty("LiluHook", hookIsInstalled());
++        setProperty("HookFills", __atomic_load_n(&hookFills, __ATOMIC_RELAXED), 64);
++        setProperty("HookFrames", __atomic_load_n(&hookFrames, __ATOMIC_RELAXED), 64);
+         setProperty("ImicStreams", imicStreamCount, 32);
+         // Hook registration diagnostics (value 0 = not reached, errors are stored as error+1).
+         setProperty("HookKmodEntry", tgldmicHookStatus.kmodEntry, 32);
+@@ -453,6 +458,8 @@
+ IOReturn TGLDmic::gatedShutdown(OSObject *o, void *, void *, void *, void *) {
+     auto self = OSDynamicCast(TGLDmic, o);
+     if (!self) return kIOReturnBadArgument;
++    self->injectorStop("driver stop");
++    self->releaseImicStreams();
+     if (self->streaming || self->setupDone) self->pipelineStop();
+     if (self->bootState == 1 && self->keepRunning) self->corePowerDown();
+     self->gating(true);
+@@ -461,18 +468,20 @@
+ }
+ 
+ void TGLDmic::stop(IOService *provider) {
+-    gInstance = nullptr;
+-    injectorStop("driver stop");
+-    releaseImicStreams();
++    if (hookLock) {
++        IOLockLock(hookLock);
++        if (gInstance == this) gInstance = nullptr;
++        IOLockUnlock(hookLock);
++    }
++    if (timer) {
++        timer->cancelTimeout();
++        if (workLoop) workLoop->removeEventSource(timer);
++        OSSafeReleaseNULL(timer);
++    }
+     if (gate) gate->runAction(gatedShutdown); else gatedShutdown(this, nullptr, nullptr, nullptr, nullptr);
+     if (pmJoined) { PMstop(); pmJoined = false; }
+     OSSafeReleaseNULL(pmParent);
+     if (gate) { if (workLoop) workLoop->removeEventSource(gate); OSSafeReleaseNULL(gate); }
+-    if (timer) {
+-        timer->cancelTimeout();
+-        if (workLoop) workLoop->removeEventSource(timer);
+-        OSSafeReleaseNULL(timer);
+-    }
+     OSSafeReleaseNULL(workLoop);
+     OSSafeReleaseNULL(bar4);
+     OSSafeReleaseNULL(bar0);
+--- upstream/kmod_info.c
++++ local/kmod_info.c
+@@ -8,7 +8,7 @@
+ extern kern_return_t TGLDmic_kern_start(kmod_info_t *ki, void *data);
+ extern kern_return_t TGLDmic_kern_stop(kmod_info_t *ki, void *data);
+ 
+-__attribute__((visibility("default"))) KMOD_EXPLICIT_DECL(com.labrouss.TGLDmic, "0.6.4", _start, _stop)
++__attribute__((visibility("default"))) KMOD_EXPLICIT_DECL(com.labrouss.TGLDmic, "0.6.4d1", _start, _stop)
+ __private_extern__ kmod_start_func_t *_realmain = TGLDmic_kern_start;
+ __private_extern__ kmod_stop_func_t *_antimain = TGLDmic_kern_stop;
+ __private_extern__ int _kext_apple_cc = __APPLE_CC__;
+--- upstream/TGLDmicLilu.cpp
++++ local/TGLDmicLilu.cpp
+@@ -45,10 +45,8 @@
+                                         UInt32 firstSampleFrame, UInt32 numSampleFrames,
+                                         const IOAudioStreamFormat *streamFormat,
+                                         IOAudioStream *audioStream) {
+-    TGLDmic *dev = TGLDmic::instance();
+     // Internal microphone: TGLDmic fills the client buffer itself; do not call the original.
+-    if (dev != nullptr && audioStream != nullptr && numSampleFrames != 0 &&
+-        dev->hookFillClient(destBuf, firstSampleFrame, numSampleFrames, streamFormat, audioStream))
++    if (TGLDmic::dispatchHook(destBuf, firstSampleFrame, numSampleFrames, streamFormat, audioStream))
+         return kIOReturnSuccess;
+     if (orgConvertInputSamples != 0)
+         return FunctionCast(convertInputSamplesHook, orgConvertInputSamples)(engine, sampleBuf, destBuf,
+@@ -83,6 +81,10 @@
+         return;
+     }
+     tgldmicHookStatus.arg = 1;
++    if (!TGLDmic::initializeHookLock()) {
++        IOLog("TGLDmic: could not allocate the native microphone hook lock\n");
++        return;
++    }
+     // Only register the AppleHDA load event. Lilu routes nothing here: it calls appleHDALoaded
+     // with id/address/size when AppleHDA is loaded (or immediately if it is already loaded).
+     LiluAPI::Error kerr = lilu.onKextLoad(&appleHDAInfo, 1, appleHDALoaded, nullptr);
+--- upstream/Inject.cpp
++++ local/Inject.cpp
+@@ -5,18 +5,11 @@
+ // sample source: the codec's ADC (which is not wired to the PDM mics) delivers silence over the HDA
+ // link, and its DMA writes that silence into the engine's sample buffer.
+ //
+-// TGLDmic observes the engine's input stream descriptor. When it starts (someone records), we boot
+-// the DSP pipeline, then continuously overwrite the frames the DMA just wrote (the silence) with the
+-// DSP PCM, staying just behind the DMA write pointer (SD_LPIB). CoreAudio always reads behind that
+-// pointer (safety offset), so it only ever sees the phase-6 samples. Nothing in AppleHDA is patched
+-// or subclassed: the only shared state is host memory and the standard stream descriptor registers.
+-//
+-// Layout assumptions, all validated from the descriptor and logged:
+-//   * the engine's sample buffer is the descriptor's BDL target (linear concatenation of BDLEs),
+-//   * SD_LPIB is the byte position inside that ring and advances with the HDA link clock,
+-//   * SD_FMT describes the engine's hardware format (16/24/32-bit PCM, 1..8 ch, 44.1/48 kHz).
++// TGLDmic follows the native engine's running input descriptor. The Lilu callback
++// returns DSP samples through the mixable CoreAudio buffer without writing HDA DMA.
+ #include "TGLDmic.hpp"
+ #include "Regs.hpp"
++#include "SampleInterpolation.hpp"
+ #include <IOKit/IOLib.h>
+ #include <IOKit/audio/IOAudioTypes.h>
+ #include <kern/clock.h>
+@@ -48,9 +41,9 @@
+     if (injecting) return true;
+     // Hook mode only: without a successful AppleHDA route and the internal-mic IOAudioStream there
+     // is nothing to feed, so the DSP is not started at all.
+-    if (!hookInstalled || imicStreamCount == 0) {
++    if (!hookIsInstalled() || imicStreamCount == 0) {
+         LOG("inject: Lilu hook %s - not injecting",
+-            !hookInstalled ? "not installed" : "has no internal-mic stream");
++            !hookIsInstalled() ? "not installed" : "has no internal-mic stream");
+         return false;
+     }
+ 
+@@ -73,8 +66,7 @@
+     uint32_t ch = (fmt & 0xF) + 1;
+     uint32_t bits = kBitDepth[(fmt >> 4) & 0x7];
+     uint32_t rate = fmtRate(fmt);
+-    if (!rate) rate = 48000;
+-    if (!cbl || !bits || !ch || ch > 8 || !(bits == 16 || bits == 20 || bits == 24 || bits == 32)) {
++    if (!cbl || rate != kInjectRate || ch != 2 || !(bits == 16 || bits == 24 || bits == 32)) {
+         LOG("inject: descriptor %u format unsupported (FMT 0x%04x -> %u ch, %u bit, %u Hz, CBL %u)",
+             idx, fmt, ch, bits, rate, cbl);
+         return false;
+@@ -133,20 +125,22 @@
+     }
+     injectOwnsPipeline = !wasStreaming;
+ 
++    IOLockLock(hookLock);
+     hookDspInit = false;
+     injecting = true;
++    IOLockUnlock(hookLock);
+     LOG("inject: streaming into input %u (tag %u), AppleHDA convertInputSamples hook", idx, injectTag);
+     publish();
+     return true;
+ }
+ 
+-void TGLDmic::injectorStop(const char *why) {
++void TGLDmic::injectorStop(const char *why, bool powerGoingDown) {
+     if (!injecting) return;
++    // Wait for any current fill and prevent later callbacks from touching the DMA.
++    IOLockLock(hookLock);
+     injecting = false;
+-    injectNextTry = samples + 10;   // 1 s backoff before watching for a new engine start
+-    // The hook runs on the audio engine's thread; wait for an in-flight fill before the DSP
+-    // pipeline is torn down and its core powered off.
+-    for (uint32_t i = 0; i < 20 && hookInFlight; i++) IOSleep(1);
++    IOLockUnlock(hookLock);
++    injectNextTry = samples + 10;
+     if (injectOwnsPipeline && (streaming || setupDone)) pipelineStop();
+     // Re-check after the stop: if nothing else still needs the DSP, power it down again.
+     bool dspBusyElsewhere = streaming;
+@@ -155,7 +149,7 @@
+         gating(true);
+         keepRunning = false;
+     }
+-    if (injectPowerHeld && !dspBusyElsewhere) releasePower();
++    if (injectPowerHeld && !dspBusyElsewhere && !powerGoingDown) releasePower();
+     injectOwnsPipeline = injectBootedDsp = injectPowerHeld = false;
+     LOG("inject: stopped (%s): %llu fills, %llu frames",
+         why, (unsigned long long)hookFills, (unsigned long long)hookFrames);
+@@ -210,26 +204,56 @@
+     if (engine) engine->retain();      // retain before dropping the old reference (may be the same object)
+     releaseImicStreams();
+     if (!engine) return;
++    IOService *selected[8] {};
++    uint32_t count = 0;
++    if (OSIterator *kids = engine->getChildIterator(gIOServicePlane)) {
++        while (OSObject *object = kids->getNextObject()) {
++            auto stream = OSDynamicCast(IOService, object);
++            const OSMetaClass *meta = stream ? stream->getMetaClass() : nullptr;
++            if (!meta || strcmp(meta->getClassName(), "AppleHDAStream") != 0) continue;
++            if (count >= sizeof(selected) / sizeof(selected[0])) break;
++            stream->retain();
++            selected[count++] = stream;
++        }
++        kids->release();
++    }
++    IOLockLock(hookLock);
+     imicEngine = engine;
+-    OSIterator *kids = engine->getChildIterator(gIOServicePlane);
+-    if (!kids) return;
+-    while (OSObject *o = kids->getNextObject()) {
+-        IOService *s = OSDynamicCast(IOService, o);
+-        if (!s) continue;
+-        const OSMetaClass *mc = s->getMetaClass();
+-        const char *cn = mc ? mc->getClassName() : nullptr;
+-        if (!cn || strcmp(cn, "AppleHDAStream") != 0) continue;
+-        if (imicStreamCount >= sizeof(imicStreams) / sizeof(imicStreams[0])) break;
+-        s->retain();
+-        imicStreams[imicStreamCount++] = s;
+-    }
+-    kids->release();
++    for (uint32_t i = 0; i < count; ++i) imicStreams[i] = selected[i];
++    imicStreamCount = count;
++    IOLockUnlock(hookLock);
+ }
+ 
+ void TGLDmic::releaseImicStreams() {
+-    for (uint32_t i = 0; i < imicStreamCount; i++) OSSafeReleaseNULL(imicStreams[i]);
++    if (!hookLock) return;
++    IOService *previous[8] {};
++    IOLockLock(hookLock);
++    IOService *engine = imicEngine;
++    imicEngine = nullptr;
++    const uint32_t count = imicStreamCount;
++    for (uint32_t i = 0; i < count; ++i) {
++        previous[i] = imicStreams[i];
++        imicStreams[i] = nullptr;
++    }
+     imicStreamCount = 0;
+-    OSSafeReleaseNULL(imicEngine);
++    IOLockUnlock(hookLock);
++    for (uint32_t i = 0; i < count; ++i) previous[i]->release();
++    if (engine) engine->release();
++}
++
++bool TGLDmic::initializeHookLock() {
++    // The Lilu route remains installed until reboot. Keep its mutex for that lifetime.
++    if (!hookLock) hookLock = IOLockAlloc();
++    return hookLock != nullptr;
++}
++
++bool TGLDmic::dispatchHook(void *destBuf, uint32_t firstSampleFrame, uint32_t numSampleFrames,
++                           const void *streamFormat, void *audioStream) {
++    if (!hookLock || !audioStream || !IOLockTryLock(hookLock)) return false;
++    const bool handled = gInstance &&
++        gInstance->hookFillClient(destBuf, firstSampleFrame, numSampleFrames, streamFormat, audioStream);
++    IOLockUnlock(hookLock);
++    return handled;
+ }
+ 
+ // Called from the Lilu route of AppleHDAEngine::convertInputSamples on the audio engine's thread,
+@@ -246,13 +270,11 @@
+     if (!ours) return false;
+ 
+     const IOAudioStreamFormat *fmt = static_cast<const IOAudioStreamFormat *>(streamFormat);
+-    uint32_t ch = fmt ? fmt->fNumChannels : 2;
+-    if (!ch || ch > 8) ch = 2;
+-    // Mixable streams get a Float32 client buffer; non-mixable ones use the native 32-bit slot.
+-    bool toFloat = fmt ? (fmt->fIsMixable != 0) : true;
+-
+-    if (numSampleFrames > injectRingFrames) numSampleFrames = injectRingFrames;
+-    __sync_add_and_fetch(&hookInFlight, 1);
++    // This machine exposes an interleaved stereo mixable native input. Let
++    // AppleHDA handle every other layout or request we cannot fill completely.
++    if (!fmt || fmt->fNumChannels != 2 || !fmt->fIsMixable ||
++        !injectRingFrames || numSampleFrames > injectRingFrames) return false;
++    constexpr uint32_t ch = 2;
+     uint32_t sd = sdOffset(injectIdx);
+     uint32_t ctl = r32(sd);
+     uint32_t lpib = r32(sd + HDA::SD_LPIB);
+@@ -316,63 +338,50 @@
+             uint32_t si = (uint32_t)(q >> 32), frac = (uint32_t)q;
+             const int32_t *a = src + si * 4;
+             const int32_t *b = src + ((si + 1) % kInjectSrcFrames) * 4;
+-            int32_t s[4];
+-            for (int c = 0; c < 4; c++) {
+-                int64_t v;
+-                if (frac == 0) v = a[c];
+-                else v = (int64_t)a[c] + (((int64_t)(b[c] - a[c]) * (int64_t)frac) >> 32);
+-                if (gain != 65536) v = (v * (int64_t)gain) >> 16;
+-                if (v > 2147483647LL) v = 2147483647LL;
+-                if (v < -2147483648LL) v = -2147483648LL;
+-                s[c] = (int32_t)v;
+-            }
+-            if (toFloat) {
+-                float *out = reinterpret_cast<float *>(destBuf) + (uint64_t)i * ch;
+-                for (uint32_t c = 0; c < ch; c++) {
+-                    int32_t v = (ch == 1) ? (int32_t)(((int64_t)s[0] + s[1]) / 2) : s[c & 3];
+-                    out[c] = (float)v * (1.0f / 2147483648.0f);
+-                }
+-            } else {
+-                int32_t *out = reinterpret_cast<int32_t *>(destBuf) + (uint64_t)i * ch;
+-                for (uint32_t c = 0; c < ch; c++)
+-                    out[c] = (ch == 1) ? (int32_t)(((int64_t)s[0] + s[1]) / 2) : s[c & 3];
++            float *out = static_cast<float *>(destBuf) + (uint64_t)i * ch;
++            for (uint32_t c = 0; c < ch; ++c) {
++                int64_t value = interpolateSample(a[c], b[c], frac);
++                value = (value * gain) >> 16;
++                if (value > INT32_MAX) value = INT32_MAX;
++                if (value < INT32_MIN) value = INT32_MIN;
++                out[c] = static_cast<float>(value) * (1.0f / 2147483648.0f);
+             }
+             p = (p + 1) % injectRingFrames;
+         }
+-        hookFrames += numSampleFrames;
+-        ++hookFills;
++        __atomic_add_fetch(&hookFrames, numSampleFrames, __ATOMIC_RELAXED);
++        __atomic_add_fetch(&hookFills, 1, __ATOMIC_RELAXED);
+     } else {
+         // Engine/tag not usable: silence for this request, never the print-through path.
+         bzero(destBuf, (size_t)numSampleFrames * ch * 4);
+     }
+-    __sync_sub_and_fetch(&hookInFlight, 1);
+     return true;
+ }
+ 
+ // Called from the main (slow) timer every ~100 ms while the injector is enabled.
+ bool TGLDmic::injectorWatch() {
+-    if (!ready || !ppOffset || !memoryDecoded() || !inD0()) return false;
++    if (!hookIsInstalled() || !ready || !ppOffset || !memoryDecoded() || !inD0()) return false;
+     if (injecting) {
+         uint32_t sd = sdOffset(injectIdx);
+         uint32_t ctl = r32(sd);
+         if (ctl == 0xFFFFFFFF || !(ctl & SD_CTL_RUN)) { injectorStop("engine stopped (watch)"); return injecting; }
+         // The hook has no timer tick of its own: check the DSP here (~2 s) and stop reading a dead
+         // ring.
+-        if (hookInstalled && (samples % 10) == 0 && !dspAlive(false)) {
++        if (hookIsInstalled() && (samples % 10) == 0 && !dspAlive(false)) {
+             injectorStop("DSP lost");
+             injectNextTry = samples + 300;
+             return injecting;
+         }
+         // AppleHDA may rebuild its IOAudioStream objects (format change, wake). If the hook has not
+         // filled anything for ~5 s, refresh the identity list it matches against.
+-        if (hookInstalled && (samples % 25) == 0) {
+-            if (hookFills == hookFillsSeen) {
++        if (hookIsInstalled() && (samples % 25) == 0) {
++            const uint64_t fills = __atomic_load_n(&hookFills, __ATOMIC_RELAXED);
++            if (fills == hookFillsSeen) {
+                 if (imicEngine) cacheImicStreams(imicEngine);
+                 LOG("hook: no fills for 5 s - refreshed %u internal-mic stream(s)", imicStreamCount);
+             } else {
+-                hookFillsSeen = hookFills;
++                hookFillsSeen = fills;
+                 LOG("hook: %llu fills, %llu frames | engine W %u, DSP pos %u",
+-                    (unsigned long long)hookFills, (unsigned long long)hookFrames,
++                    (unsigned long long)fills, (unsigned long long)__atomic_load_n(&hookFrames, __ATOMIC_RELAXED),
+                     (r32(sdOffset(injectIdx) + HDA::SD_LPIB) / injectFrameBytes) % injectRingFrames,
+                     (r32(VS_DPIB_BASE + VS_DPIB_STRIDE * capInIndex) % kRingBytes) / kSrcFrameBytes);
+             }
+@@ -387,10 +396,10 @@
+ 
+     // Do not boot the DSP or touch any engine until the route is installed and the internal
+     // microphone's IOAudioStream has been identified.
+-    if (!hookInstalled || imicStreamCount == 0) {
++    if (!hookIsInstalled() || imicStreamCount == 0) {
+         if (!hookWaitLogged) {
+             LOG("inject: waiting for the Lilu hook (%s) - not injecting",
+-                !hookInstalled ? "not installed" : "internal-mic stream not found");
++                !hookIsInstalled() ? "not installed" : "internal-mic stream not found");
+             hookWaitLogged = true;
+             publish();
+         }
+--- upstream/Info.plist
++++ local/Info.plist
+@@ -17,7 +17,7 @@
+ 	<key>CFBundleShortVersionString</key>
+ 	<string>0.6.4</string>
+ 	<key>CFBundleVersion</key>
+-	<string>0.6.4</string>
++	<string>0.6.4d1</string>
+ 	<key>IOKitPersonalities</key>
+ 	<dict>
+ 		<key>TGLDmicEarly</key>
+--- upstream/TGLDmic.hpp
++++ local/TGLDmic.hpp
+@@ -5,6 +5,7 @@
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOMemoryDescriptor.h>
+ #include <IOKit/IOCommandGate.h>
++#include <IOKit/IOLocks.h>
+ #include "DmaBuffer.hpp"
+ 
+ struct IpcMsg;   // IpcReplay.hpp
+@@ -44,15 +45,17 @@
+     // Lilu routes IOAudioStream::readInputSamples in IOAudioFamily; the internal microphone's copy
+     // path fills the engine's ring with DSP samples immediately before AppleHDA converts them to the
+     // client format. gInstance is the live service the hook talks to (set in start, cleared in stop).
+-    static TGLDmic *instance() { return gInstance; }
+-    static void setHookInstalled(bool ok) { hookInstalled = ok; }
+-    static bool hookIsInstalled() { return hookInstalled; }
++    static bool initializeHookLock();
++    static void setHookInstalled(bool ok) { __atomic_store_n(&hookInstalled, ok, __ATOMIC_RELEASE); }
++    static bool hookIsInstalled() { return __atomic_load_n(&hookInstalled, __ATOMIC_ACQUIRE); }
+     // Fill the CoreAudio client buffer directly from the DSP ring. Returns true when the request was
+     // handled, in which case the hook returns without calling the original AppleHDA converter.
++    static bool dispatchHook(void *destBuf, uint32_t firstSampleFrame, uint32_t numSampleFrames,
++                        const void *streamFormat, void *audioStream);
++
++private:
+     bool hookFillClient(void *destBuf, uint32_t firstSampleFrame, uint32_t numSampleFrames,
+                         const void *streamFormat, void *audioStream);
+-
+-private:
+     IOPCIDevice *pci {nullptr};
+     IOMemoryMap *bar0 {nullptr};
+     IOMemoryMap *bar4 {nullptr};
+@@ -175,14 +178,14 @@
+     bool findImicTag();
+     bool injectorWatch();
+     bool injectorStart(uint32_t idx);
+-    void injectorStop(const char *why);
++    void injectorStop(const char *why, bool powerGoingDown = false);
+ 
+     // ---- Lilu hook state ----
++    static IOLock *hookLock;
+     static TGLDmic *gInstance;
+     static bool hookInstalled;
+     bool hookWaitLogged {false};       // one-time "waiting for the hook" message
+     bool notImicLogged {false};        // one-time "another input is active" message
+-    volatile uint32_t hookInFlight {0}; // fast-path reentrancy guard around stop/power-down
+     uint64_t hookFills {0}, hookFrames {0};
+     uint64_t hookFillsSeen {0};
+     // DPIB may be updated in DSP period bursts; the source phase is therefore free-run from

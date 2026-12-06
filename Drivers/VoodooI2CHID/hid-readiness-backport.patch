@@ -1,0 +1,46 @@
+--- work/hid-function-switch-build/VoodooI2C-2.9.1/VoodooI2C Satellites/VoodooI2CHID/VoodooI2CHID/VoodooI2CPrecisionTouchpadHIDEventDriver.cpp	2026-11-29 22:42:44
++++ work/hid-retry-review-20261201/src/VoodooI2CPrecisionTouchpadHIDEventDriver.cpp	2026-12-01 02:40:59
+@@ -12,10 +12,24 @@
+ OSDefineMetaClassAndStructors(VoodooI2CPrecisionTouchpadHIDEventDriver, VoodooI2CMultitouchHIDEventDriver);
+ 
+ void VoodooI2CPrecisionTouchpadHIDEventDriver::enterPrecisionTouchpadMode() {
++    // Backport PR78 (338ad7f): bounded readiness wait, no extra worker thread.
++    int retry = 0;
++    while (!digitiser.input_mode && retry < 10) {
++        IOSleep(50);
++        retry++;
++    }
++    if (!digitiser.input_mode) {
++        IOLog("VoodooI2CHID: retry limit reached\n");
++        return;
++    }
+     UInt8 inputMode[] = { INPUT_MODE_TOUCHPAD };
+     
+     // Use setDataValue as it does not check for duplicate writes
+     OSData *value = OSData::withBytes(inputMode, sizeof(inputMode));
++    if (!value) {
++        IOLog("VoodooI2CHID: input mode allocation failed\n");
++        return;
++    }
+     digitiser.input_mode->setDataValue(value);
+     OSSafeReleaseNULL(value);
+ 
+@@ -51,6 +65,7 @@
+ 
+     IOLog("%s::%s Putting device into Precision Touchpad Mode\n", getName(), name);
+ 
++    ready = false;
+     enterPrecisionTouchpadMode();
+ 
+     return true;
+@@ -66,8 +81,10 @@
+     if (!whichState) {
+         if (awake)
+             awake = false;
++        ready = false;
+     } else {
+         if (!awake) {
++            ready = false;
+             IOSleep(10);
+             enterPrecisionTouchpadMode();
+ 

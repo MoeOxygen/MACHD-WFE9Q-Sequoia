@@ -1,0 +1,75 @@
+--- a/WhateverXe/kern_xe.cpp
++++ b/WhateverXe/kern_xe.cpp
+@@ -13638,26 +13638,33 @@
+ 			tglConnectionLock = IOSimpleLockAlloc();
+ 
+ 			IORegistryEntry::getRegistryRoot()->setProperty("TGLPlatformNVRAMABIReady", tglPlatformNVRAMReady);
+-			if (tglHDMIB) {
+-				// r319: the donor's combo PLL tables still contain ICL MMIO
+-				// addresses. TGL moved DPLL0/1 CFGCR0/1 (Linux v6.12 i915_reg.h).
+-				// Correct both reads and writes through the native tables; retain
+-				// native divisors and power/lock sequencing. ADL-S also uses slot2.
++			const bool panelClockTable = checkKernelArgument("-wex-tgl-edp-pll-table") &&
++				checkKernelArgument("-wex-tgl-edp-aux-rearm") && XELP::kernelOS(version)==XELP::OS::Sequoia &&
++				xeProfile.admitted() && !xeProfile.overridden() && xeProfile.identity==0x9A498086 && xeProfile.revision==1;
++			if (tglHDMIB || panelClockTable) {
++				// Native enableClocks uses these tables for both Combo DP/eDP and HDMI.
++				// Display 12 relocated DPLL0/1 CFGCR0/1. Keep the native writes,
++				// divisors and lock sequence. ADL-S also uses slot 2.
+ 				const uint64_t before[] {0x164000,0x164080,0x164200,0x164004,0x164084,0x164204};
+ 				const uint64_t after[] {0x164284,0x16428C,adlsDisplaySelected?0x164294ULL:0x164200ULL,
+                     0x164288,0x164290,adlsDisplaySelected?0x164298ULL:0x164204ULL};
+ 				auto fn = patcher.solveSymbol<mach_vm_address_t>(index,
+ 					"__ZN31AppleIntelFramebufferController12enableClocksEP14AppleIntelPortS1_P11ClockParams", address, size);
+ 				auto site = reinterpret_cast<uint8_t *>(address + 0x9A0E8);
++				static const uint8_t tableLoads[] {
++					0x48,0x8d,0x0d,0xe1,0xd0,0x02,0x00,0x48,0x8b,0x0c,0xc1,0x48,0x89,0x4d,0xb8,
++					0x48,0x8d,0x0d,0xea,0xd0,0x02,0x00,0x48,0x8b,0x04,0xc1,0x48,0x89,0x45,0xc8};
+ 				bool ready = fn == address + 0x6CE10 && size > 0x9A118 &&
++					(!panelClockTable || !memcmp(reinterpret_cast<void *>(address+0x6D000),tableLoads,sizeof(tableLoads))) &&
+ 					!memcmp(site, before, sizeof(before));
+ 				if (ready) {
+ 					KernelPatcher::LookupPatch patch {currentFramebuffer,
+ 						reinterpret_cast<const uint8_t *>(before), reinterpret_cast<const uint8_t *>(after), sizeof(before), 1};
+ 					patcher.applyLookupPatch(&patch, site, sizeof(before) + 1);
+-					ready = !memcmp(site, after, sizeof(after));
++					ready = patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site, after, sizeof(after));
+ 				}
+-				IORegistryEntry::getRegistryRoot()->setProperty("TGLHDMIComboPLLReady", ready);
++				if (tglHDMIB) IORegistryEntry::getRegistryRoot()->setProperty("TGLHDMIComboPLLReady", ready);
++				if (panelClockTable) IORegistryEntry::getRegistryRoot()->setProperty("TGLEDPComboPLLTableReady", ready);
+                 adlsPLLTableReady=adlsDisplaySelected && ready;
+ 				patcher.clearError();
+ 			}
+--- a/WhateverXe/kern_tgl_panel_clock.hpp
++++ b/WhateverXe/kern_tgl_panel_clock.hpp
+@@ -20,21 +20,26 @@
+         return {PowerUnavailable};
+ 
+     const auto buffer = read(0x64000);
+-    if (buffer == 0xffffffff || !(buffer & (1U << 31)))
++    if (buffer == 0xffffffff)
+         return {BufferInactive};
++    const bool active = buffer & (1U << 31);
+ 
+     constexpr uint32_t muxRegister = 0x164280;
+     const XELPComboClock::Port port(0);
+     const auto mux = read(muxRegister);
+     if (mux == 0xffffffff)
+-        return {PowerUnavailable};
++        return {active ? PowerUnavailable : BufferInactive};
+ 
+     XELPComboClock::PLL pll;
+     const auto selected = (mux >> port.clockShift) & 3U;
+     if (selected >= 2 || !XELPComboClock::PLL::resolve(selected, pll))
+-        return {PLLNotReady, mux};
++        return {active ? PLLNotReady : BufferInactive, mux};
+ 
+     const auto enable = read(pll.enable);
++    // TPS1 may precede native buffer enable. Record the clock state for
++    // that case, leaving any writes to the native enableClocks path.
++    if (!active)
++        return {BufferInactive, mux, enable, mux};
+     if (enable == 0xffffffff || (enable & 0xcc000000U) != 0xcc000000U)
+         return {PLLNotReady, mux, enable};
+     if (!(mux & port.clockOff))
